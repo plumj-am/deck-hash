@@ -1,0 +1,24 @@
+[package]
+authors     = [ "plumjam <git@plumj.am>" ]
+categories  = [ "algorithms", "cryptography" ]
+description = "A silly 52!-state hashing algorithm powered by a virtual deck of cards"
+edition     = "2024"
+keywords    = [ "cards", "hash" ]
+license     = "MIT"
+name        = "deck-hash"
+repository  = "https://github.com/plumj-am/deck-hash"
+version     = "0.1.0"
+
+[lib]
+name = "deck_hash"
+path = "src/mod.rs"
+
+[[bin]]
+name = "deck-hash"
+path = "src/main.rs"
+
+[dependencies]
+base64     = { default-features = false, features = [ "alloc" ], version = "0.23.1" }
+hex        = { default-features = false, features = [ "alloc" ], version = "0.4.3" }
+num-bigint = { default-features = false, version = "0.5.1" }
+pound      = { default-features = false, features = [ "derive", "help", "std" ], version = "0.6.2" }
