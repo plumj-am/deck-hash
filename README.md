@@ -96,8 +96,8 @@ deck-hash --file Cargo.toml --format hex
 - **`icons`**: Suit symbols (`A♠ 10♥ K♦ 🃏B 🃏R`). In `--256` mode, face-down cards append `↓`.
 - **`ascii`**: Pure ASCII (`AS 10H KD JB JR`). In `--256` mode, face-down cards use a lowercase
   suit/joker (`As`, `jb`).
-- **`unicode`**: Unicode Playing Card glyphs (`🂡🂺🃎🃏🂿`). In `--256` mode, face-down cards append
-  `↓`.
+- **`unicode`**: Unicode Playing Card glyphs (`🂡 🂺 🃎 🃏 🂿`). In `--256` mode, face-down cards
+  append `↓`.
 
 ---
 

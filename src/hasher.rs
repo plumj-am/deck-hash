@@ -108,7 +108,8 @@ impl DeckDigest {
          .deck
          .iter()
          .map(|c| c.format_unicode(show_orient))
-         .collect::<String>()
+         .collect::<Vec<_>>()
+         .join(" ")
    }
 
    #[must_use]

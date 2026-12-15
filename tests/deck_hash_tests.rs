@@ -139,7 +139,7 @@ fn digest_formats_and_no_unicode_knights() {
    assert!(ascii.contains("JR"));
 
    let unicode = digest.format(DigestFormat::Unicode);
-   assert_eq!(unicode.chars().count(), 54);
+   assert_eq!(unicode.split_whitespace().count(), 54);
    for ch in unicode.chars() {
       let cp = ch as u32;
       assert!(
