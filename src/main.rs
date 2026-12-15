@@ -44,7 +44,7 @@ struct Cli {
    #[pound(long = "256")]
    mode_256: bool,
 
-   /// Number of finalization mixing rounds ("Persi Diaconis's 7 riffles")
+   /// Number of finalisation mixing rounds ("Persi Diaconis's 7 riffles")
    #[pound(short, long, default = "7", parse = str::parse::<usize>)]
    rounds: usize,
 

@@ -31,7 +31,7 @@ fn determinism_and_streaming() {
    streamer.update(b"hello ");
    streamer.update(b"deck ");
    streamer.update(b"of cards");
-   let d3 = streamer.finalize();
+   let d3 = streamer.finalise();
    assert_eq!(d1, d3);
 }
 
@@ -143,6 +143,67 @@ fn domain_separation() {
       DeckHasher::hash(b"", std_cfg).to_hex(),
       DeckHasher::hash(b"\0", std_cfg).to_hex()
    );
+   assert_ne!(
+      DeckHasher::hash(b"hello world", DeckConfig {
+         final_rounds: 7,
+         ..std_cfg
+      })
+      .to_hex(),
+      DeckHasher::hash(b"hello world", DeckConfig {
+         final_rounds: 71,
+         ..std_cfg
+      })
+      .to_hex()
+   );
+}
+
+#[test]
+fn known_answer_vectors() {
+   let cases: &[(&[u8], DeckConfig, &str)] = &[
+      (
+         b"",
+         DeckConfig::default(),
+         "02278423ed642408af60c734e3afb1a1f25dbf9f3e49413d7d3c9ec845",
+      ),
+      (
+         b"hello world",
+         DeckConfig::default(),
+         "00f692ec34ad18ea0a1adb7bed32f5e954858c5c8c6011d317f8547b36",
+      ),
+      (
+         b"hello world",
+         DeckConfig {
+            jokers:       true,
+            mode_256:     false,
+            final_rounds: 7,
+         },
+         "0bad40cd0e490e86bef800fadf3bfd3a164702b0f02c8054f184c01a810c",
+      ),
+      (
+         b"hello world",
+         DeckConfig {
+            jokers:       false,
+            mode_256:     true,
+            final_rounds: 7,
+         },
+         "1599ed46c8a071cc97544b1731345117935002cae8fc4f553ab946751fdaaed0",
+      ),
+      (
+         b"hello world",
+         DeckConfig {
+            jokers:       true,
+            mode_256:     true,
+            final_rounds: 7,
+         },
+         "4464020eb6c4d0832044565bb8fa734fbd6d450051bb51d1d2d2fba69e190a3b",
+      ),
+   ];
+
+   for &(input, cfg, expected_hex) in cases {
+      let digest = DeckHasher::hash(input, cfg);
+      assert_eq!(digest.to_hex(), expected_hex);
+      assert_eq!(digest.to_string(), expected_hex);
+   }
 }
 
 #[test]

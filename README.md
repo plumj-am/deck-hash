@@ -58,7 +58,7 @@ deck-hash "hello world"
 | `-f, --format <FORMAT>` | Output format: `all` _(default)_, `hex`, `base64`, `icons`, `ascii`, or `unicode` |
 | `-j, --jokers`          | Include Black and Red Jokers (54-card deck)                                       |
 | `--256`                 | Enable 256-bit mode (cards flip face-up/face-down; exact 32-byte digest)          |
-| `-r, --rounds <N>`      | Number of finalization mixing rounds _(default: `7`)_                             |
+| `-r, --rounds <N>`      | Number of finalisation mixing rounds _(default: `7`)_                             |
 | `-i, --file <PATH>`     | Hash bytes from a file instead of an argument or stdin                            |
 | `--avalanche`           | Run a 1-bit flip avalanche comparison against the input                           |
 | `-h, --help`            | Print help                                                                        |

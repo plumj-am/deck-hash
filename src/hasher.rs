@@ -183,7 +183,7 @@ impl DeckHasher {
    pub fn hash(data: &[u8], config: DeckConfig) -> DeckDigest {
       let mut hasher = Self::new(config);
       hasher.update(data);
-      hasher.finalize()
+      hasher.finalise()
    }
 
    pub fn update(&mut self, data: &[u8]) {
@@ -194,13 +194,12 @@ impl DeckHasher {
    }
 
    #[must_use]
-   pub fn finalize(mut self) -> DeckDigest {
-      let config_tag = u8::from(self.config.jokers)
-         | (u8::from(self.config.mode_256) << 1)
-         | ((self.config.final_rounds as u8) << 2);
-      let mut trailer = [0_u8; 9];
+   pub fn finalise(mut self) -> DeckDigest {
+      let config_flags = u8::from(self.config.jokers) | (u8::from(self.config.mode_256) << 1);
+      let mut trailer = [0_u8; 17];
       trailer[..8].copy_from_slice(&self.bytes_absorbed.to_le_bytes());
-      trailer[8] = config_tag;
+      trailer[8..16].copy_from_slice(&(self.config.final_rounds as u64).to_le_bytes());
+      trailer[16] = config_flags;
 
       for b in trailer {
          self.absorb_byte(b);
@@ -240,11 +239,7 @@ impl DeckHasher {
       let mid = cards[n / 2].id();
       let bot = cards[n - 1].id();
       let orient_mix = if cards[0].face_down { 0x81 } else { 0x00 }
-         ^ if cards[n / 2].face_down {
-            0x42
-         } else {
-            0x00
-         };
+         ^ if cards[n / 2].face_down { 0x42 } else { 0x00 };
 
       let m = byte.wrapping_add(top).wrapping_mul(37).wrapping_add(mid)
          ^ bot.rotate_left(3)
