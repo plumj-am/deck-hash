@@ -12,23 +12,19 @@ Jokers ($54! \approx 237.38$ bits) or allow cards to flip face-up/face-down ($52
 
 ![deck-hash demo](assets/demo.gif)
 
----
-
 ## How it works
 
-1. Starts with a factory-sealed 52-card deck (or 54 cards with `--jokers`).
-2. Each input byte mixes with the current top, middle, and bottom cards to drive physical card
+1. Starts with a "factory-sealed" 52-card deck (or 54 cards with `--jokers`).
+2. Each input byte mixes with the current top, middle, and bottom cards to emulate physical card
    moves: cuts, overhand packet flips, Faro in/out-shuffles, card swaps, and (when enabled)
    Solitaire-style Joker triple-cuts.
-3. Absorbs message length and config flags, then runs 7 self-driven dealer mixing rounds (pile
-   deals, Mongean shuffles, and card-driven passes) for avalanche diffusion.
+3. Runs 7 self-driven dealer mixing rounds (pile deals, Mongean shuffles, and card-driven passes)
+   for avalanche diffusion.
 4. Encodes the final deck permutation bijectively via its Lehmer code (29 bytes for 52 cards, 30
    bytes for 54 cards), or folds the face-down orientation bits into an exact 32-byte (256-bit)
    digest with `--256`.
 
----
-
-## Running & Building
+## Usage
 
 ### With Cargo
 
@@ -42,24 +38,20 @@ cargo run -- "hello world"
 # Run directly
 nix run -- "hello world"
 
-# Build the CLI binary to ./result/bin/deck-hash
+# Build the CLI binary
 nix build
 
-# Enter the dev shell
+# Enter the devshell
 nix develop
 ```
 
----
-
-## CLI Usage
+### Options
 
 By default, `deck-hash` prints **all** output formats (`--format all`):
 
 ```bash
 deck-hash "hello world"
 ```
-
-### Options
 
 | Flag                    | Description                                                                       |
 | ----------------------- | --------------------------------------------------------------------------------- |
@@ -96,10 +88,8 @@ deck-hash --file Cargo.toml --format hex
 - **`icons`**: Suit symbols (`A♠ 10♥ K♦ 🃏B 🃏R`). In `--256` mode, face-down cards append `↓`.
 - **`ascii`**: Pure ASCII (`AS 10H KD JB JR`). In `--256` mode, face-down cards use a lowercase
   suit/joker (`As`, `jb`).
-- **`unicode`**: Unicode Playing Card glyphs (`🂡 🂺 🃎 🃏 🂿`). In `--256` mode, face-down cards
-  append `↓`.
-
----
+- **`unicode`**: Unicode Playing Card glyphs (`🂡 🂺 🃎 🃏 🂿`). In `--256` mode, face-down cards append
+  `↓`.
 
 ## Library
 
