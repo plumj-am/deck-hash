@@ -1,5 +1,5 @@
 pub mod card;
-pub mod encoding;
+mod encoding;
 pub mod hasher;
 
 pub use card::{

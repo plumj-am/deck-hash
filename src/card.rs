@@ -18,7 +18,7 @@ pub enum CardKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Card {
    /// 0..52 for standard cards, 52 = Black Joker, 53 = Red Joker.
-   pub id:        u8,
+   id:            u8,
    pub face_down: bool,
 }
 
@@ -28,10 +28,16 @@ impl Card {
 
    #[must_use]
    pub const fn new(id: u8) -> Self {
+      assert!(id <= Self::RED_JOKER_ID, "card id must be in 0..=53");
       Self {
          id,
          face_down: false,
       }
+   }
+
+   #[must_use]
+   pub const fn id(self) -> u8 {
+      self.id
    }
 
    #[must_use]

@@ -22,7 +22,7 @@ pub fn lehmer_uint(deck: &[Card]) -> BigUint {
    let mut acc = BigUint::ZERO;
 
    for (i, card) in deck.iter().enumerate() {
-      let id = card.id as usize;
+      let id = card.id() as usize;
       let digit = used[..id].iter().filter(|&&u| !u).count() as u32;
       used[id] = true;
 
@@ -80,4 +80,32 @@ pub fn to_hex(bytes: &[u8]) -> String {
 #[must_use]
 pub fn to_base64(bytes: &[u8]) -> String {
    BASE64_STANDARD.encode(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+   use super::*;
+
+   #[test]
+   fn lehmer_code_identity_and_reverse() {
+      let ordered: Vec<Card> = (0..52_u8).map(Card::new).collect();
+      let zero = lehmer_bytes(&ordered);
+      assert_eq!(zero.len(), 29);
+      assert!(
+         zero.iter().all(|&b| b == 0),
+         "ordered deck should map to Lehmer 0"
+      );
+
+      let mut swap_last = ordered;
+      swap_last.swap(50, 51);
+      let one = lehmer_bytes(&swap_last);
+      assert_eq!(one[28], 1);
+      assert!(one[..28].iter().all(|&b| b == 0));
+
+      let reversed: Vec<Card> = (0..52_u8).rev().map(Card::new).collect();
+      let max_val = lehmer_bytes(&reversed);
+      assert_eq!(max_val.len(), 29);
+      assert_eq!(&max_val[23..29], &[0xFF; 6]);
+      assert!(max_val[0] > 0);
+   }
 }

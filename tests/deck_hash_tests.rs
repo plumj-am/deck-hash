@@ -5,12 +5,11 @@ use deck_hash::{
    DeckConfig,
    DeckHasher,
    DigestFormat,
-   encoding,
 };
 
 fn assert_valid_deck(deck: &[Card], expected_len: usize) {
    assert_eq!(deck.len(), expected_len);
-   let ids: HashSet<u8> = deck.iter().map(|c| c.id).collect();
+   let ids: HashSet<u8> = deck.iter().map(|c| c.id()).collect();
    assert_eq!(
       ids.len(),
       expected_len,
@@ -89,29 +88,6 @@ fn deck_permutation_invariants_all_modes() {
          );
       }
    }
-}
-
-#[test]
-fn lehmer_code_identity_and_reverse() {
-   let ordered: Vec<Card> = (0..52_u8).map(Card::new).collect();
-   let zero = encoding::lehmer_bytes(&ordered);
-   assert_eq!(zero.len(), 29);
-   assert!(
-      zero.iter().all(|&b| b == 0),
-      "ordered deck should map to Lehmer 0"
-   );
-
-   let mut swap_last = ordered;
-   swap_last.swap(50, 51);
-   let one = encoding::lehmer_bytes(&swap_last);
-   assert_eq!(one[28], 1);
-   assert!(one[..28].iter().all(|&b| b == 0));
-
-   let reversed: Vec<Card> = (0..52_u8).rev().map(Card::new).collect();
-   let max_val = encoding::lehmer_bytes(&reversed);
-   assert_eq!(max_val.len(), 29);
-   assert_eq!(&max_val[23..29], &[0xFF; 6]);
-   assert!(max_val[0] > 0);
 }
 
 #[test]

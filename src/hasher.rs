@@ -151,11 +151,23 @@ impl DeckDigest {
    }
 }
 
+impl fmt::Display for DeckDigest {
+   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+      f.write_str(&self.to_hex())
+   }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct DeckHasher {
    deck:           Deck,
    config:         DeckConfig,
    bytes_absorbed: u64,
+}
+
+impl Default for DeckHasher {
+   fn default() -> Self {
+      Self::new(DeckConfig::default())
+   }
 }
 
 impl DeckHasher {
@@ -184,8 +196,8 @@ impl DeckHasher {
    #[must_use]
    pub fn finalize(mut self) -> DeckDigest {
       let config_tag = u8::from(self.config.jokers)
-         | (u8::from(self.config.mode_256) << 1_i32)
-         | ((self.config.final_rounds as u8) << 2_i32);
+         | (u8::from(self.config.mode_256) << 1)
+         | ((self.config.final_rounds as u8) << 2);
       let mut trailer = [0_u8; 9];
       trailer[..8].copy_from_slice(&self.bytes_absorbed.to_le_bytes());
       trailer[8] = config_tag;
@@ -200,14 +212,14 @@ impl DeckHasher {
             let c = self.deck.as_slice()[idx];
             let orient_bit = if c.face_down { 0xA5 } else { 0x5A };
             let salt = c
-               .id
+               .id()
                .wrapping_mul(29)
                .wrapping_add((round as u8).wrapping_mul(17))
                .wrapping_add(idx as u8)
                ^ orient_bit;
             self.absorb_byte(salt);
          }
-         let piles = 3 + ((self.deck.as_slice()[0].id as usize + round) % 5);
+         let piles = 3 + ((self.deck.as_slice()[0].id() as usize + round) % 5);
          self.pile_deal(piles, (round & 1) == 1);
          self.mongean_shuffle();
          if self.config.jokers {
@@ -224,9 +236,9 @@ impl DeckHasher {
    fn absorb_byte(&mut self, byte: u8) {
       let n = self.deck.len();
       let cards = self.deck.as_slice();
-      let top = cards[0].id;
-      let mid = cards[n / 2].id;
-      let bot = cards[n - 1].id;
+      let top = cards[0].id();
+      let mid = cards[n / 2].id();
+      let bot = cards[n - 1].id();
       let orient_mix = if cards[0].face_down { 0x81 } else { 0x00 }
          ^ if cards[n / 2].face_down {
             0x42
@@ -349,7 +361,7 @@ impl DeckHasher {
 
    fn move_card_by(cards: &mut [Card], id: u8, step: usize) {
       let n = cards.len();
-      if let Some(pos) = cards.iter().position(|c| c.id == id) {
+      if let Some(pos) = cards.iter().position(|c| c.id() == id) {
          let new_pos = (pos + step) % n;
          if new_pos > pos {
             cards[pos..=new_pos].rotate_left(1);
@@ -364,8 +376,8 @@ impl DeckHasher {
       Self::move_card_by(cards, Card::BLACK_JOKER_ID, 1);
       Self::move_card_by(cards, Card::RED_JOKER_ID, 2);
 
-      let p1 = cards.iter().position(|c| c.id == Card::BLACK_JOKER_ID);
-      let p2 = cards.iter().position(|c| c.id == Card::RED_JOKER_ID);
+      let p1 = cards.iter().position(|c| c.id() == Card::BLACK_JOKER_ID);
+      let p2 = cards.iter().position(|c| c.id() == Card::RED_JOKER_ID);
       if let (Some(a), Some(b)) = (p1, p2) {
          let n = cards.len();
          let (lo, hi) = if a < b { (a, b) } else { (b, a) };
