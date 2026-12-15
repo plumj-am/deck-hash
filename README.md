@@ -10,6 +10,8 @@ Jokers ($54! \approx 237.38$ bits) or allow cards to flip face-up/face-down ($52
 > **Disclaimer:** This is a fun, toy hashing algorithm. Do **not** use it for real cryptography,
 > passwords, or security-critical applications.
 
+![deck-hash demo](assets/demo.gif)
+
 ---
 
 ## How it works
