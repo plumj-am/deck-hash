@@ -52,34 +52,32 @@ impl Card {
       }
    }
 
-   #[must_use]
-   pub fn format_icon(self, show_orientation: bool) -> String {
-      let mut s = match self.kind() {
+   pub fn write_icon(self, out: &mut impl fmt::Write, show_orientation: bool) -> fmt::Result {
+      match self.kind() {
          CardKind::Standard { suit, rank } => {
-            let r = rank_str(rank);
+            out.write_str(rank_str(rank))?;
             let suit_icon = match suit {
                Suit::Spades => '♠',
                Suit::Hearts => '♥',
                Suit::Clubs => '♣',
                Suit::Diamonds => '♦',
             };
-            format!("{r}{suit_icon}")
+            out.write_char(suit_icon)?;
          },
-         CardKind::BlackJoker => "🃏B".to_owned(),
-         CardKind::RedJoker => "🃏R".to_owned(),
-      };
-      if show_orientation && self.face_down {
-         s.push('↓');
+         CardKind::BlackJoker => out.write_str("🃏B")?,
+         CardKind::RedJoker => out.write_str("🃏R")?,
       }
-      s
+      if show_orientation && self.face_down {
+         out.write_char('↓')?;
+      }
+      Ok(())
    }
 
-   #[must_use]
-   pub fn format_ascii(self, show_orientation: bool) -> String {
+   pub fn write_ascii(self, out: &mut impl fmt::Write, show_orientation: bool) -> fmt::Result {
       let down = show_orientation && self.face_down;
       match self.kind() {
          CardKind::Standard { suit, rank } => {
-            let r = rank_str(rank);
+            out.write_str(rank_str(rank))?;
             let sc = match (suit, down) {
                (Suit::Spades, false) => 'S',
                (Suit::Hearts, false) => 'H',
@@ -90,27 +88,14 @@ impl Card {
                (Suit::Clubs, true) => 'c',
                (Suit::Diamonds, true) => 'd',
             };
-            format!("{r}{sc}")
+            out.write_char(sc)
          },
-         CardKind::BlackJoker => {
-            if down {
-               "jb".to_owned()
-            } else {
-               "JB".to_owned()
-            }
-         },
-         CardKind::RedJoker => {
-            if down {
-               "jr".to_owned()
-            } else {
-               "JR".to_owned()
-            }
-         },
+         CardKind::BlackJoker => out.write_str(if down { "jb" } else { "JB" }),
+         CardKind::RedJoker => out.write_str(if down { "jr" } else { "JR" }),
       }
    }
 
-   #[must_use]
-   pub fn format_unicode(self, show_orientation: bool) -> String {
+   pub fn write_unicode(self, out: &mut impl fmt::Write, show_orientation: bool) -> fmt::Result {
       let ch = match self.kind() {
          CardKind::Standard { suit, rank } => {
             let base: u32 = match suit {
@@ -132,11 +117,32 @@ impl Card {
          CardKind::BlackJoker => '\u{1F0CF}',
          CardKind::RedJoker => '\u{1F0BF}',
       };
+      out.write_char(ch)?;
       if show_orientation && self.face_down {
-         format!("{ch}↓")
-      } else {
-         ch.to_string()
+         out.write_char('↓')?;
       }
+      Ok(())
+   }
+
+   #[must_use]
+   pub fn format_icon(self, show_orientation: bool) -> String {
+      let mut s = String::with_capacity(8);
+      let _ = self.write_icon(&mut s, show_orientation);
+      s
+   }
+
+   #[must_use]
+   pub fn format_ascii(self, show_orientation: bool) -> String {
+      let mut s = String::with_capacity(3);
+      let _ = self.write_ascii(&mut s, show_orientation);
+      s
+   }
+
+   #[must_use]
+   pub fn format_unicode(self, show_orientation: bool) -> String {
+      let mut s = String::with_capacity(7);
+      let _ = self.write_unicode(&mut s, show_orientation);
+      s
    }
 }
 
@@ -161,6 +167,6 @@ const fn rank_str(rank: u8) -> &'static str {
 
 impl fmt::Display for Card {
    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-      f.write_str(&self.format_icon(self.face_down))
+      self.write_icon(f, self.face_down)
    }
 }

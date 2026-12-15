@@ -1,7 +1,40 @@
+use core::fmt;
+
 use super::{
    card::Card,
    encoding,
 };
+
+const MAX_DECK_LEN: usize = 54;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Deck {
+   cards: [Card; MAX_DECK_LEN],
+   len:   usize,
+}
+
+impl Deck {
+   fn new(jokers: bool) -> Self {
+      let len = if jokers { 54 } else { 52 };
+      let mut cards = [Card::new(0); MAX_DECK_LEN];
+      for (i, slot) in cards[..len].iter_mut().enumerate() {
+         *slot = Card::new(i as u8);
+      }
+      Self { cards, len }
+   }
+
+   const fn len(&self) -> usize {
+      self.len
+   }
+
+   fn as_slice(&self) -> &[Card] {
+      &self.cards[..self.len]
+   }
+
+   fn as_mut_slice(&mut self) -> &mut [Card] {
+      &mut self.cards[..self.len]
+   }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DeckConfig {
@@ -48,24 +81,24 @@ impl core::str::FromStr for DigestFormat {
    }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DeckDigest {
-   deck:   Vec<Card>,
+   deck:   Deck,
    config: DeckConfig,
 }
 
 impl DeckDigest {
    #[must_use]
    pub fn deck(&self) -> &[Card] {
-      &self.deck
+      self.deck.as_slice()
    }
 
    #[must_use]
    pub fn to_bytes(&self) -> Vec<u8> {
       if self.config.mode_256 {
-         encoding::digest_256_bytes(&self.deck).to_vec()
+         encoding::digest_256_bytes(self.deck.as_slice()).to_vec()
       } else {
-         encoding::lehmer_bytes(&self.deck)
+         encoding::lehmer_bytes(self.deck.as_slice())
       }
    }
 
@@ -79,37 +112,31 @@ impl DeckDigest {
       encoding::to_base64(&self.to_bytes())
    }
 
+   fn format_deck(&self, write_card: fn(Card, &mut String, bool) -> fmt::Result) -> String {
+      let show_orient = self.config.mode_256;
+      let mut out = String::with_capacity(self.deck.len() * 6);
+      for (i, &card) in self.deck.as_slice().iter().enumerate() {
+         if i > 0 {
+            out.push(' ');
+         }
+         let _ = write_card(card, &mut out, show_orient);
+      }
+      out
+   }
+
    #[must_use]
    pub fn to_icons(&self) -> String {
-      let show_orient = self.config.mode_256;
-      self
-         .deck
-         .iter()
-         .map(|c| c.format_icon(show_orient))
-         .collect::<Vec<_>>()
-         .join(" ")
+      self.format_deck(Card::write_icon)
    }
 
    #[must_use]
    pub fn to_ascii(&self) -> String {
-      let show_orient = self.config.mode_256;
-      self
-         .deck
-         .iter()
-         .map(|c| c.format_ascii(show_orient))
-         .collect::<Vec<_>>()
-         .join(" ")
+      self.format_deck(Card::write_ascii)
    }
 
    #[must_use]
    pub fn to_unicode(&self) -> String {
-      let show_orient = self.config.mode_256;
-      self
-         .deck
-         .iter()
-         .map(|c| c.format_unicode(show_orient))
-         .collect::<Vec<_>>()
-         .join(" ")
+      self.format_deck(Card::write_unicode)
    }
 
    #[must_use]
@@ -124,19 +151,17 @@ impl DeckDigest {
    }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct DeckHasher {
-   deck:           Vec<Card>,
+   deck:           Deck,
    config:         DeckConfig,
    bytes_absorbed: u64,
 }
 
 impl DeckHasher {
    pub fn new(config: DeckConfig) -> Self {
-      let count = if config.jokers { 54_i32 } else { 52_i32 };
-      let deck = (0..count as u8).map(Card::new).collect();
       Self {
-         deck,
+         deck: Deck::new(config.jokers),
          config,
          bytes_absorbed: 0,
       }
@@ -172,7 +197,7 @@ impl DeckHasher {
       let n = self.deck.len();
       for round in 0..self.config.final_rounds {
          for idx in 0..n {
-            let c = self.deck[idx];
+            let c = self.deck.as_slice()[idx];
             let orient_bit = if c.face_down { 0xA5 } else { 0x5A };
             let salt = c
                .id
@@ -182,7 +207,7 @@ impl DeckHasher {
                ^ orient_bit;
             self.absorb_byte(salt);
          }
-         let piles = 3 + ((self.deck[0].id as usize + round) % 5);
+         let piles = 3 + ((self.deck.as_slice()[0].id as usize + round) % 5);
          self.pile_deal(piles, (round & 1) == 1);
          self.mongean_shuffle();
          if self.config.jokers {
@@ -198,11 +223,12 @@ impl DeckHasher {
 
    fn absorb_byte(&mut self, byte: u8) {
       let n = self.deck.len();
-      let top = self.deck[0].id;
-      let mid = self.deck[n / 2].id;
-      let bot = self.deck[n - 1].id;
-      let orient_mix = if self.deck[0].face_down { 0x81 } else { 0x00 }
-         ^ if self.deck[n / 2].face_down {
+      let cards = self.deck.as_slice();
+      let top = cards[0].id;
+      let mid = cards[n / 2].id;
+      let bot = cards[n - 1].id;
+      let orient_mix = if cards[0].face_down { 0x81 } else { 0x00 }
+         ^ if cards[n / 2].face_down {
             0x42
          } else {
             0x00
@@ -234,72 +260,77 @@ impl DeckHasher {
       if n == 0 {
          return;
       }
-      self.deck.rotate_left(pos % n);
+      self.deck.as_mut_slice().rotate_left(pos % n);
    }
 
    fn faro_shuffle(&mut self, in_shuffle: bool) {
       let n = self.deck.len();
       let half = n / 2;
-      let mut next = Vec::with_capacity(n);
+      let src = self.deck.as_slice();
+      let mut next = [Card::new(0); MAX_DECK_LEN];
       for i in 0..half {
          if in_shuffle {
-            next.push(self.deck[half + i]);
-            next.push(self.deck[i]);
+            next[2 * i] = src[half + i];
+            next[2 * i + 1] = src[i];
          } else {
-            next.push(self.deck[i]);
-            next.push(self.deck[half + i]);
+            next[2 * i] = src[i];
+            next[2 * i + 1] = src[half + i];
          }
       }
-      self.deck = next;
+      self.deck.as_mut_slice().copy_from_slice(&next[..n]);
    }
 
    fn mongean_shuffle(&mut self) {
       let n = self.deck.len();
-      let mut next = Vec::with_capacity(n);
-      let mut top_cards = Vec::with_capacity(n / 2);
-      let mut bot_cards = Vec::with_capacity(n / 2);
-      for (i, &card) in self.deck.iter().enumerate() {
-         if i % 2 == 1 {
-            top_cards.push(card);
-         } else {
-            bot_cards.push(card);
-         }
+      let half = n / 2;
+      let src = self.deck.as_slice();
+      let mut next = [Card::new(0); MAX_DECK_LEN];
+      for k in 0..half {
+         next[half - 1 - k] = src[2 * k + 1];
+         next[half + k] = src[2 * k];
       }
-      top_cards.reverse();
-      next.extend(top_cards);
-      next.extend(bot_cards);
-      self.deck = next;
+      self.deck.as_mut_slice().copy_from_slice(&next[..n]);
    }
 
    fn pile_deal(&mut self, num_piles: usize, reverse_order: bool) {
+      let n = self.deck.len();
       let num_piles = num_piles.max(2);
-      let mut piles: Vec<Vec<Card>> = vec![Vec::new(); num_piles];
-      for (i, &card) in self.deck.iter().enumerate() {
-         piles[i % num_piles].push(card);
-      }
-      if reverse_order {
-         piles.reverse();
-      }
-      let mut next = Vec::with_capacity(self.deck.len());
-      for (p_idx, mut pile) in piles.into_iter().enumerate() {
+      let src = self.deck.as_slice();
+      let mut next = [Card::new(0); MAX_DECK_LEN];
+      let mut write_pos = 0;
+
+      for p_idx in 0..num_piles {
+         let orig_pile = if reverse_order {
+            num_piles - 1 - p_idx
+         } else {
+            p_idx
+         };
+         let start = write_pos;
+         let mut i = orig_pile;
+         while i < n {
+            next[write_pos] = src[i];
+            write_pos += 1;
+            i += num_piles;
+         }
          if p_idx % 2 == 1 {
+            let pile = &mut next[start..write_pos];
             pile.reverse();
             if self.config.mode_256 {
-               for c in &mut pile {
+               for c in pile {
                   c.face_down = !c.face_down;
                }
             }
          }
-         next.extend(pile);
       }
-      self.deck = next;
+
+      self.deck.as_mut_slice().copy_from_slice(&next[..n]);
    }
 
    fn overhand_flip(&mut self, start: usize, len: usize) {
       let n = self.deck.len();
       let len = len.min(n);
       let end = (start + len).min(n);
-      let slice = &mut self.deck[start..end];
+      let slice = &mut self.deck.as_mut_slice()[start..end];
       slice.reverse();
       if self.config.mode_256 {
          for card in slice {
@@ -309,33 +340,42 @@ impl DeckHasher {
    }
 
    fn card_swap(&mut self, i: usize, j: usize) {
-      self.deck.swap(i, j);
+      let cards = self.deck.as_mut_slice();
+      cards.swap(i, j);
       if self.config.mode_256 {
-         self.deck[i].face_down = !self.deck[i].face_down;
+         cards[i].face_down = !cards[i].face_down;
+      }
+   }
+
+   fn move_card_by(cards: &mut [Card], id: u8, step: usize) {
+      let n = cards.len();
+      if let Some(pos) = cards.iter().position(|c| c.id == id) {
+         let new_pos = (pos + step) % n;
+         if new_pos > pos {
+            cards[pos..=new_pos].rotate_left(1);
+         } else if new_pos < pos {
+            cards[new_pos..=pos].rotate_right(1);
+         }
       }
    }
 
    fn joker_hop(&mut self) {
-      let n = self.deck.len();
-      if let Some(pos) = self.deck.iter().position(|c| c.id == Card::BLACK_JOKER_ID) {
-         let card = self.deck.remove(pos);
-         let new_pos = (pos + 1) % n;
-         self.deck.insert(new_pos, card);
-      }
-      if let Some(pos) = self.deck.iter().position(|c| c.id == Card::RED_JOKER_ID) {
-         let card = self.deck.remove(pos);
-         let new_pos = (pos + 2) % n;
-         self.deck.insert(new_pos, card);
-      }
-      let p1 = self.deck.iter().position(|c| c.id == Card::BLACK_JOKER_ID);
-      let p2 = self.deck.iter().position(|c| c.id == Card::RED_JOKER_ID);
+      let cards = self.deck.as_mut_slice();
+      Self::move_card_by(cards, Card::BLACK_JOKER_ID, 1);
+      Self::move_card_by(cards, Card::RED_JOKER_ID, 2);
+
+      let p1 = cards.iter().position(|c| c.id == Card::BLACK_JOKER_ID);
+      let p2 = cards.iter().position(|c| c.id == Card::RED_JOKER_ID);
       if let (Some(a), Some(b)) = (p1, p2) {
+         let n = cards.len();
          let (lo, hi) = if a < b { (a, b) } else { (b, a) };
-         let mut next = Vec::with_capacity(n);
-         next.extend_from_slice(&self.deck[hi + 1..]);
-         next.extend_from_slice(&self.deck[lo..=hi]);
-         next.extend_from_slice(&self.deck[..lo]);
-         self.deck = next;
+         let mut next = [Card::new(0); MAX_DECK_LEN];
+         let tail_len = n - (hi + 1);
+         let mid_len = hi - lo + 1;
+         next[..tail_len].copy_from_slice(&cards[hi + 1..]);
+         next[tail_len..tail_len + mid_len].copy_from_slice(&cards[lo..=hi]);
+         next[tail_len + mid_len..n].copy_from_slice(&cards[..lo]);
+         cards.copy_from_slice(&next[..n]);
       }
    }
 }
