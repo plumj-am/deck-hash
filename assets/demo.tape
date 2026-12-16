@@ -1,7 +1,7 @@
 Output "assets/demo.gif"
 
 Set Shell        "bash"
-Set FontFamily   "Maple Mono NF"
+Set FontFamily   "Maple Mono NF, DejaVu Sans"
 Set FontSize     14
 Set Width        1080
 Set Height       655

@@ -59,6 +59,9 @@ impl Card {
    }
 
    pub fn write_icon(self, out: &mut impl fmt::Write, show_orientation: bool) -> fmt::Result {
+      if show_orientation && self.face_down {
+         out.write_char('↓')?;
+      }
       match self.kind() {
          CardKind::Standard { suit, rank } => {
             out.write_str(rank_str(rank))?;
@@ -72,9 +75,6 @@ impl Card {
          },
          CardKind::BlackJoker => out.write_str("🃏B")?,
          CardKind::RedJoker => out.write_str("🃏R")?,
-      }
-      if show_orientation && self.face_down {
-         out.write_char('↓')?;
       }
       Ok(())
    }
@@ -123,10 +123,10 @@ impl Card {
          CardKind::BlackJoker => '\u{1F0CF}',
          CardKind::RedJoker => '\u{1F0BF}',
       };
-      out.write_char(ch)?;
       if show_orientation && self.face_down {
          out.write_char('↓')?;
       }
+      out.write_char(ch)?;
       Ok(())
    }
 

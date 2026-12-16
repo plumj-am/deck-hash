@@ -85,11 +85,14 @@ deck-hash --file Cargo.toml --format hex
 
 ### Format notes
 
-- **`icons`**: Suit symbols (`A♠ 10♥ K♦ 🃏B 🃏R`). In `--256` mode, face-down cards append `↓`.
+- **`icons`**: Suit symbols (`A♠ 10♥ K♦ 🃏B 🃏R`). In `--256` mode, face-down cards prepend `↓`.
 - **`ascii`**: Pure ASCII (`AS 10H KD JB JR`). In `--256` mode, face-down cards use a lowercase
   suit/joker (`As`, `jb`).
-- **`unicode`**: Unicode Playing Card glyphs (`🂡 🂺 🃎 🃏 🂿`). In `--256` mode, face-down cards append
-  `↓`.
+- **`unicode`**: Unicode Playing Card glyphs (`🂡 🂺 🃎 🃏 🂿`). In `--256` mode, face-down cards
+  prepend `↓`.
+
+> [!NOTE]
+> We prepend the orientation arrows because wide glyphs overflow into them if they are appended.
 
 ## Library
 
