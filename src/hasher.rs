@@ -193,46 +193,51 @@ impl DeckHasher {
       }
    }
 
-   #[must_use]
-   pub fn finalise(mut self) -> DeckDigest {
+   fn absorb_trailer(&mut self) {
       let config_flags = u8::from(self.config.jokers) | (u8::from(self.config.mode_256) << 1);
       let mut trailer = [0_u8; 17];
       trailer[..8].copy_from_slice(&self.bytes_absorbed.to_le_bytes());
       trailer[8..16].copy_from_slice(&(self.config.final_rounds as u64).to_le_bytes());
       trailer[16] = config_flags;
-
       for b in trailer {
          self.absorb_byte(b);
       }
+   }
 
+   fn dealer_pass(&mut self, round: usize) -> usize {
       let n = self.deck.len();
+      for idx in 0..n {
+         let c = self.deck.as_slice()[idx];
+         let orient_bit = if c.face_down { 0xA5 } else { 0x5A };
+         let salt = c
+            .id()
+            .wrapping_mul(29)
+            .wrapping_add((round as u8).wrapping_mul(17))
+            .wrapping_add(idx as u8)
+            ^ orient_bit;
+         self.absorb_byte(salt);
+      }
+      3 + ((self.deck.as_slice()[0].id() as usize + round) % 5)
+   }
+
+   #[must_use]
+   pub fn finalise(mut self) -> DeckDigest {
+      self.absorb_trailer();
       for round in 0..self.config.final_rounds {
-         for idx in 0..n {
-            let c = self.deck.as_slice()[idx];
-            let orient_bit = if c.face_down { 0xA5 } else { 0x5A };
-            let salt = c
-               .id()
-               .wrapping_mul(29)
-               .wrapping_add((round as u8).wrapping_mul(17))
-               .wrapping_add(idx as u8)
-               ^ orient_bit;
-            self.absorb_byte(salt);
-         }
-         let piles = 3 + ((self.deck.as_slice()[0].id() as usize + round) % 5);
+         let piles = self.dealer_pass(round);
          self.pile_deal(piles, (round & 1) == 1);
          self.mongean_shuffle();
          if self.config.jokers {
             self.joker_hop();
          }
       }
-
       DeckDigest {
          deck:   self.deck,
          config: self.config,
       }
    }
 
-   fn absorb_byte(&mut self, byte: u8) {
+   fn compute_byte_params(&self, byte: u8) -> (usize, usize, usize, bool, usize, usize, u8) {
       let n = self.deck.len();
       let cards = self.deck.as_slice();
       let top = cards[0].id();
@@ -245,16 +250,22 @@ impl DeckHasher {
          ^ bot.rotate_left(3)
          ^ orient_mix;
 
-      self.cut((m as usize) % n);
-
+      let cut_pos = (m as usize) % n;
       let start = ((byte as usize) + (top as usize)) % n;
       let len = 2 + ((m as usize) % 13);
-      self.overhand_flip(start, len);
-
-      self.faro_shuffle(((byte ^ m) & 1) == 1);
-
+      let in_shuffle = ((byte ^ m) & 1) == 1;
       let i = ((byte as usize).wrapping_mul(5) + (mid as usize)) % n;
       let j = ((m as usize).wrapping_mul(7) + (bot as usize) + 1) % n;
+
+      (cut_pos, start, len, in_shuffle, i, j, m)
+   }
+
+   fn absorb_byte(&mut self, byte: u8) {
+      let (cut_pos, start, len, in_shuffle, i, j, m) = self.compute_byte_params(byte);
+
+      self.cut(cut_pos);
+      self.overhand_flip(start, len);
+      self.faro_shuffle(in_shuffle);
       self.card_swap(i, j);
 
       if self.config.jokers && m.trailing_zeros() >= 2 {
@@ -384,5 +395,69 @@ impl DeckHasher {
          next[tail_len + mid_len..n].copy_from_slice(&cards[..lo]);
          cards.copy_from_slice(&next[..n]);
       }
+   }
+}
+
+#[cfg(feature = "trace")]
+impl DeckHasher {
+   /// Run the hash and emit tab-separated trace lines (`<event>\t<deck_csv>\t<hex>`)
+   /// for visualisations.
+   #[must_use]
+   pub fn trace(data: &[u8], config: DeckConfig) -> String {
+      use std::fmt::Write as _;
+
+      let mut out = String::new();
+      let mut emit = |tag: &str, h: &Self| {
+         let hex = DeckDigest { deck: h.deck, config: h.config }.to_hex();
+         let _ = write!(out, "{tag}\t");
+         for (i, c) in h.deck.as_slice().iter().enumerate() {
+            if i > 0 {
+               out.push(',');
+            }
+            let _ = write!(out, "{}", c.id());
+         }
+         let _ = writeln!(out, "\t{hex}");
+      };
+
+      let mut h = Self::new(config);
+      emit("init", &h);
+
+      if let Some((&first, rest)) = data.split_first() {
+         let n = h.deck.len();
+         let (cut_pos, start, len, in_shuf, i, j, m) = h.compute_byte_params(first);
+         h.cut(cut_pos);
+         emit(&format!("cut {cut_pos}"), &h);
+         h.overhand_flip(start, len);
+         emit(&format!("flip {start} {}", (start + len.min(n)).min(n)), &h);
+         h.faro_shuffle(in_shuf);
+         emit(&format!("faro {}", u8::from(in_shuf)), &h);
+         h.card_swap(i, j);
+         if h.config.jokers && m.trailing_zeros() >= 2 {
+            h.joker_hop();
+         }
+         emit(&format!("swap {i} {j}"), &h);
+         h.bytes_absorbed = 1;
+
+         for &b in rest {
+            h.absorb_byte(b);
+            h.bytes_absorbed = h.bytes_absorbed.wrapping_add(1);
+            emit(&format!("byte {b}"), &h);
+         }
+      }
+
+      h.absorb_trailer();
+      for round in 0..h.config.final_rounds {
+         let piles = h.dealer_pass(round);
+         emit(&format!("pass {round} {piles}"), &h);
+         h.pile_deal(piles, (round & 1) == 1);
+         emit(&format!("pile {round} {piles}"), &h);
+         h.mongean_shuffle();
+         if h.config.jokers {
+            h.joker_hop();
+         }
+         emit(&format!("mongean {round}"), &h);
+      }
+
+      out
    }
 }

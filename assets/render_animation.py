@@ -9,10 +9,11 @@ NOTE: This file was created entirely by Google Gemini 4 Neon
 from __future__ import annotations
 
 import math
-import os
 import subprocess
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
+from typing import NamedTuple
 from PIL import Image, ImageDraw, ImageFont
 
 # ---------------------------------------------------------------------------
@@ -22,7 +23,6 @@ W, H = 1280, 720
 FPS = 24
 OUT_GIF = Path("assets/how-it-works.gif")
 INPUT_TEXT = "hello world"
-EXPECTED_HEX = "00f692ec34ad18ea0a1adb7bed32f5e954858c5c8c6011d317f8547b36"
 
 # Palette (Casino felt + Gruvbox dark)
 BG_OUTER = (17, 24, 20)
@@ -48,7 +48,6 @@ RIBBON_X0 = 42
 RIBBON_STEP = 22.0  # 51 * 22.0 + 74 = 1196 -> centred in 1280
 RIBBON_Y = 296
 
-
 # ---------------------------------------------------------------------------
 # Font discovery
 # ---------------------------------------------------------------------------
@@ -57,7 +56,6 @@ def find_font(pattern: str) -> str:
         ["fc-match", "-f", "%{file}", pattern], text=True
     ).strip()
     return out
-
 
 FONT_SANS_BOLD = find_font("Lexend:style=SemiBold")
 FONT_MONO_BOLD = find_font("Maple Mono NF:style=Bold")
@@ -71,167 +69,91 @@ F_MONO_LG = ImageFont.truetype(FONT_MONO_BOLD, 20)
 F_MONO_MD = ImageFont.truetype(FONT_MONO_BOLD, 18)
 F_MONO_SM = ImageFont.truetype(FONT_MONO_REG, 16)
 
-
 # ---------------------------------------------------------------------------
-# Exact deck-hash algorithm (matching src/hasher.rs & src/encoding.rs)
+# Card labels & Rust trace loader
 # ---------------------------------------------------------------------------
 SUITS = ["♠", "♥", "♣", "♦"]
 RANKS = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"]
 
+class Snap(NamedTuple):
+    deck: list[int]
+    hex: str
 
-def lehmer_hex(deck: list[int]) -> str:
-    n = len(deck)
-    used = [False] * n
-    acc = 0
-    for i, cid in enumerate(deck):
-        digit = sum(1 for u in used[:cid] if not u)
-        used[cid] = True
-        acc = acc * (n - i) + digit
-    return acc.to_bytes(29, "big").hex()
-
-
-def cut(deck: list[int], pos: int) -> list[int]:
-    p = pos % len(deck)
-    return deck[p:] + deck[:p]
-
-
-def overhand_flip(deck: list[int], start: int, length: int) -> list[int]:
-    n = len(deck)
-    end = min(start + min(length, n), n)
-    out = list(deck)
-    out[start:end] = reversed(out[start:end])
-    return out
+@dataclass(frozen=True)
+class Byte0Trace:
+    cut_pos: int
+    after_cut: Snap
+    flip_start: int
+    flip_end: int
+    after_flip: Snap
+    in_shuffle: bool
+    after_faro: Snap
+    swap_i: int
+    swap_j: int
+    after_swap: Snap
 
 
-def faro_shuffle(deck: list[int], in_shuffle: bool) -> list[int]:
-    half = len(deck) // 2
-    out = []
-    for i in range(half):
-        if in_shuffle:
-            out.append(deck[half + i])
-            out.append(deck[i])
-        else:
-            out.append(deck[i])
-            out.append(deck[half + i])
-    return out
+@dataclass(frozen=True)
+class RoundTrace:
+    round: int
+    piles: int
+    after_pass: Snap
+    after_pile: Snap
+    after_mongean: Snap
 
+@dataclass(frozen=True)
+class Trace:
+    initial: Snap
+    byte0: Byte0Trace
+    rest_bytes: list[tuple[int, Snap]]
+    dealer_rounds: list[RoundTrace]
+    final: Snap
 
-def card_swap(deck: list[int], i: int, j: int) -> list[int]:
-    out = list(deck)
-    out[i], out[j] = out[j], out[i]
-    return out
-
-
-def pile_deal(deck: list[int], num_piles: int, reverse_order: bool) -> list[int]:
-    n = len(deck)
-    num_piles = max(num_piles, 2)
-    out: list[int] = []
-    for p_idx in range(num_piles):
-        orig = (num_piles - 1 - p_idx) if reverse_order else p_idx
-        pile = [deck[i] for i in range(orig, n, num_piles)]
-        if p_idx % 2 == 1:
-            pile.reverse()
-        out.extend(pile)
-    return out
-
-
-def mongean_shuffle(deck: list[int]) -> list[int]:
-    half = len(deck) // 2
-    out = [0] * len(deck)
-    for k in range(half):
-        out[half - 1 - k] = deck[2 * k + 1]
-        out[half + k] = deck[2 * k]
-    return out
-
-
-def absorb_byte_steps(deck: list[int], byte: int):
-    n = len(deck)
-    top, mid, bot = deck[0], deck[n // 2], deck[n - 1]
-    bot_rot = ((bot << 3) | (bot >> 5)) & 0xFF
-    m = ((((byte + top) & 0xFF) * 37 + mid) & 0xFF) ^ bot_rot
-
-    cut_pos = m % n
-    d1 = cut(deck, cut_pos)
-
-    start = (byte + top) % n
-    length = 2 + (m % 13)
-    d2 = overhand_flip(d1, start, length)
-
-    in_shuf = ((byte ^ m) & 1) == 1
-    d3 = faro_shuffle(d2, in_shuf)
-
-    i = (byte * 5 + mid) % n
-    j = (m * 7 + bot + 1) % n
-    d4 = card_swap(d3, i, j)
-
-    return {
-        "m": m,
-        "cut_pos": cut_pos,
-        "after_cut": d1,
-        "flip_start": start,
-        "flip_end": min(start + min(length, n), n),
-        "after_flip": d2,
-        "in_shuf": in_shuf,
-        "after_faro": d3,
-        "swap_i": i,
-        "swap_j": j,
-        "after_swap": d4,
-    }
-
-
-def absorb_byte_fast(deck: list[int], byte: int) -> list[int]:
-    return absorb_byte_steps(deck, byte)["after_swap"]
-
-
-def run_full_hash(data: bytes):
-    """Run exact deck-hash and return intermediate states for animation."""
-    deck = list(range(52))
-    byte0 = absorb_byte_steps(deck, data[0])
-    deck = byte0["after_swap"]
-
-    rest_byte_decks = []
-    for b in data[1:]:
-        deck = absorb_byte_fast(deck, b)
-        rest_byte_decks.append((b, list(deck)))
-
-    # Trailer (length + rounds + flags)
-    trailer = (
-        len(data).to_bytes(8, "little")
-        + (7).to_bytes(8, "little")
-        + bytes([0])
+def load_rust_trace(text: str) -> Trace:
+    """Run the Rust `trace` example and parse its tab-separated trace lines."""
+    raw = subprocess.check_output(
+        ["cargo", "run", "--quiet", "--features", "trace", "--example", "trace", "--", text],
+        text=True,
     )
-    for b in trailer:
-        deck = absorb_byte_fast(deck, b)
-    after_trailer = list(deck)
+    events: list[tuple[list[str], Snap]] = []
+    for line in raw.splitlines():
+        tag, deck_csv, hex_str = line.split("\t")
+        events.append((tag.split(), Snap([int(x) for x in deck_csv.split(",")], hex_str)))
 
-    # 7 dealer rounds
-    dealer_rounds = []
-    for r in range(7):
-        for idx in range(52):
-            c = deck[idx]
-            salt = (((c * 29 + r * 17 + idx) & 0xFF) ^ 0x5A)
-            deck = absorb_byte_fast(deck, salt)
-        after_pass = list(deck)
-        piles = 3 + ((deck[0] + r) % 5)
-        deck = pile_deal(deck, piles, (r & 1) == 1)
-        after_pile = list(deck)
-        deck = mongean_shuffle(deck)
-        after_mongean = list(deck)
-        dealer_rounds.append(
-            {
-                "round": r,
-                "after_pass": after_pass,
-                "piles": piles,
-                "reverse": (r & 1) == 1,
-                "after_pile": after_pile,
-                "after_mongean": after_mongean,
-            }
-        )
+    it = iter(events)
 
-    final_hex = lehmer_hex(deck)
-    assert final_hex == EXPECTED_HEX, f"Mismatch: {final_hex} != {EXPECTED_HEX}"
-    return byte0, rest_byte_decks, after_trailer, dealer_rounds, deck, final_hex
+    def expect(kind: str, argc: int) -> tuple[list[str], Snap]:
+        parts, snap = next(it)
+        if parts[0] != kind or len(parts) != argc + 1:
+            raise ValueError(f"expected '{kind}' with {argc} args, got {parts!r}")
+        return parts[1:], snap
 
+    _, initial = expect("init", 0)
+    (cut_pos,), after_cut = expect("cut", 1)
+    (fs, fe), after_flip = expect("flip", 2)
+    (in_shuf,), after_faro = expect("faro", 1)
+    (si, sj), after_swap = expect("swap", 2)
+    byte0 = Byte0Trace(
+        int(cut_pos), after_cut, int(fs), int(fe), after_flip,
+        in_shuf == "1", after_faro, int(si), int(sj), after_swap,
+    )
+
+    rest_bytes: list[tuple[int, Snap]] = []
+    rounds: list[RoundTrace] = []
+    for parts, snap in it:
+        match parts:
+            case ["byte", b]:
+                rest_bytes.append((int(b), snap))
+            case ["pass", r, piles]:
+                (r2, _), after_pile = expect("pile", 2)
+                (r3,), after_mongean = expect("mongean", 1)
+                if not (r == r2 == r3):
+                    raise ValueError(f"mismatched dealer round: {r}, {r2}, {r3}")
+                rounds.append(RoundTrace(int(r), int(piles), snap, after_pile, after_mongean))
+            case _:
+                raise ValueError(f"unexpected trace event: {parts!r}")
+
+    return Trace(initial, byte0, rest_bytes, rounds, rounds[-1].after_mongean)
 
 # ---------------------------------------------------------------------------
 # Pre-render supersampled playing card sprites & felt background
@@ -258,7 +180,6 @@ def build_background() -> Image.Image:
         [16, 16, W - 16, H - 16], radius=18, outline=TABLE_BORDER, width=2
     )
     return img
-
 
 def make_card_sprite(cid: int, highlight: bool = False) -> Image.Image:
     """Render a 2x supersampled playing card with shadow and crisp corner pip."""
@@ -322,7 +243,6 @@ def make_card_sprite(cid: int, highlight: bool = False) -> Image.Image:
 
     return img.resize((CARD_W + 16, CARD_H + 16), Image.Resampling.LANCZOS)
 
-
 # ---------------------------------------------------------------------------
 # Easing & drawing helpers
 # ---------------------------------------------------------------------------
@@ -330,10 +250,8 @@ def ease(t: float) -> float:
     t = max(0.0, min(1.0, t))
     return t * t * (3.0 - 2.0 * t)
 
-
 def ribbon_pos(slot: int) -> tuple[float, float]:
     return (RIBBON_X0 + slot * RIBBON_STEP, float(RIBBON_Y))
-
 
 class Renderer:
     def __init__(self, tmpdir: Path):
@@ -453,14 +371,15 @@ class Renderer:
 # Animation choreography
 # ---------------------------------------------------------------------------
 def render_all():
-    data = INPUT_TEXT.encode("utf-8")
-    byte0, rest_bytes, after_trailer, dealer_rounds, final_deck, final_hex = (
-        run_full_hash(data)
-    )
+    trace = load_rust_trace(INPUT_TEXT)
+    deck0, hex0 = trace.initial
+    byte0 = trace.byte0
+    rest_bytes = trace.rest_bytes
+    dealer_rounds = trace.dealer_rounds
+    final_deck, final_hex = trace.final
 
     with tempfile.TemporaryDirectory() as td:
         r = Renderer(Path(td))
-        deck0 = list(range(52))
 
         # 1. Factory-sealed deck (~1.9s)
         r.hold_deck(
@@ -470,13 +389,13 @@ def render_all():
             done_bytes=0,
             phase_badge="52! ≈ 225.6 bits",
             step_title="Factory-Sealed 52-Card Deck",
-            step_sub="Every input byte drives physical card moves across all 52! permutations",
-            hex_str=lehmer_hex(deck0),
+            step_sub="Every input byte performs physical card moves across all 52! permutations",
+            hex_str=hex0,
         )
 
         # 2. Byte 0 ('h', 0x68) — Move 1: Cut
-        cut_pos = byte0["cut_pos"]
-        hex_cut = lehmer_hex(byte0["after_cut"])
+        cut_pos = byte0.cut_pos
+        d1, hex_cut = byte0.after_cut
         for f in range(40):
             t = ease(f / 39)
             lift = math.sin(t * math.pi)
@@ -500,10 +419,10 @@ def render_all():
                 phase_badge="Byte 1/11 · 'h' (0x68)",
                 step_title=f"1. Cut Deck at Position {cut_pos}",
                 step_sub="Top packet lifts and moves to the bottom based on input byte + top/mid/bottom cards",
-                hex_str=hex_cut if t > 0.65 else lehmer_hex(deck0),
+                hex_str=hex_cut if t > 0.65 else hex0,
             )
         r.hold_deck(
-            byte0["after_cut"],
+            d1,
             frames=FPS,
             active_byte=0,
             done_bytes=0,
@@ -514,9 +433,8 @@ def render_all():
         )
 
         # 3. Byte 0 — Move 2: Overhand Packet Flip
-        d1 = byte0["after_cut"]
-        fs, fe = byte0["flip_start"], byte0["flip_end"]
-        hex_flip = lehmer_hex(byte0["after_flip"])
+        fs, fe = byte0.flip_start, byte0.flip_end
+        d2, hex_flip = byte0.after_flip
         for f in range(42):
             t = ease(f / 41)
             lift = math.sin(t * math.pi)
@@ -545,24 +463,23 @@ def render_all():
                 done_bytes=0,
                 phase_badge="Byte 1/11 · 'h' (0x68)",
                 step_title=f"2. Overhand Packet Flip ({packet_len} cards)",
-                step_sub=f"Lifts slots {fs}–{fe - 1} out of the deck and reverses their order",
+                step_sub=f"Lifts slots {fs}-{fe - 1} out of the deck and reverses their order",
                 hex_str=hex_flip if t > 0.65 else hex_cut,
             )
         r.hold_deck(
-            byte0["after_flip"],
+            d2,
             frames=FPS,
             active_byte=0,
             done_bytes=0,
             phase_badge="Byte 1/11 · 'h' (0x68)",
             step_title=f"2. Overhand Packet Flip ({packet_len} cards)",
-            step_sub=f"Lifts slots {fs}–{fe - 1} out of the deck and reverses their order",
+            step_sub=f"Lifts slots {fs}-{fe - 1} out of the deck and reverses their order",
             hex_str=hex_flip,
         )
 
         # 4. Byte 0 — Move 3: Faro Shuffle (split halves + interleave!)
-        d2 = byte0["after_flip"]
-        in_shuf = byte0["in_shuf"]
-        hex_faro = lehmer_hex(byte0["after_faro"])
+        in_shuf = byte0.in_shuffle
+        d3, hex_faro = byte0.after_faro
         faro_name = "In-Shuffle" if in_shuf else "Out-Shuffle"
         for f in range(52):
             u = f / 51
@@ -583,7 +500,7 @@ def render_all():
             else:
                 t = ease((u - 0.38) / 0.62)
                 # Build in final slot order so z-order matches interleaved ribbon
-                for final_slot, cid in enumerate(byte0["after_faro"]):
+                for final_slot, cid in enumerate(d3):
                     orig_slot = d2.index(cid)
                     if orig_slot < 26:
                         sx = 178 + orig_slot * 34.0
@@ -603,7 +520,7 @@ def render_all():
                 hex_str=hex_faro if u > 0.75 else hex_flip,
             )
         r.hold_deck(
-            byte0["after_faro"],
+            d3,
             frames=FPS,
             active_byte=0,
             done_bytes=0,
@@ -614,9 +531,8 @@ def render_all():
         )
 
         # 5. Byte 0 — Move 4: Card Swap
-        d3 = byte0["after_faro"]
-        si, sj = byte0["swap_i"], byte0["swap_j"]
-        hex_swap = lehmer_hex(byte0["after_swap"])
+        si, sj = byte0.swap_i, byte0.swap_j
+        d4, hex_swap = byte0.after_swap
         for f in range(38):
             t = ease(f / 37)
             lift = math.sin(t * math.pi)
@@ -638,7 +554,7 @@ def render_all():
                 hex_str=hex_swap if t > 0.65 else hex_faro,
             )
         r.hold_deck(
-            byte0["after_swap"],
+            d4,
             frames=FPS,
             active_byte=0,
             done_bytes=0,
@@ -649,8 +565,9 @@ def render_all():
         )
 
         # 6. Fast-forward remaining bytes ('e', 'l', 'l', 'o', ' ', 'w', 'o', 'r', 'l', 'd')
-        prev_deck = byte0["after_swap"]
-        for idx, (b, next_deck) in enumerate(rest_bytes, start=1):
+        prev_deck = d4
+        prev_hex = hex_swap
+        for idx, (b, (next_deck, next_hex)) in enumerate(rest_bytes, start=1):
             ch_disp = "·" if b == 32 else chr(b)
             next_pos = {cid: i for i, cid in enumerate(next_deck)}
             for f in range(6):
@@ -668,9 +585,10 @@ def render_all():
                     phase_badge=f"Byte {idx + 1}/11 · '{ch_disp}' (0x{b:02x})",
                     step_title="Absorbing Remaining Input Bytes…",
                     step_sub="Repeating Cut, Overhand Flip, Faro Shuffle, and Swap for every byte",
-                    hex_str=lehmer_hex(next_deck) if f >= 3 else lehmer_hex(prev_deck),
+                    hex_str=next_hex if f >= 3 else prev_hex,
                 )
             prev_deck = next_deck
+            prev_hex = next_hex
         r.hold_deck(
             prev_deck,
             frames=FPS,
@@ -679,15 +597,14 @@ def render_all():
             phase_badge="11/11 bytes absorbed",
             step_title="All Input Bytes Absorbed",
             step_sub="Repeating Cut, Overhand Flip, Faro Shuffle, and Swap for every byte",
-            hex_str=lehmer_hex(prev_deck),
+            hex_str=prev_hex,
         )
 
         # 7. Dealer Mixing Rounds — Showcase Round 1 Pile Deal
         r0 = dealer_rounds[0]
-        src_p = r0["after_pass"]
-        num_piles = r0["piles"]
-        dst_p = r0["after_pile"]
-        hex_pile = lehmer_hex(dst_p)
+        src_p, hex_src_p = r0.after_pass
+        num_piles = r0.piles
+        dst_p, hex_pile = r0.after_pile
         pile_xs = [
             175 + p * ((W - 350 - CARD_W) / max(1, num_piles - 1))
             for p in range(num_piles)
@@ -731,7 +648,7 @@ def render_all():
                 phase_badge="Dealer Mixing · Round 1/7",
                 step_title=f"Dealer Mixing: {num_piles}-Pile Deal & Gather",
                 step_sub="Deals into piles, flips odd piles, then runs a Mongean shuffle (×7 rounds)",
-                hex_str=hex_pile if u > 0.7 else lehmer_hex(src_p),
+                hex_str=hex_pile if u > 0.7 else hex_src_p,
             )
         r.hold_deck(
             dst_p,
@@ -745,10 +662,10 @@ def render_all():
         )
 
         # 8. Fast pulse through Rounds 2..7
-        prev_r = r0["after_mongean"]
+        prev_r, prev_r_hex = r0.after_mongean
         for rd in dealer_rounds[1:]:
-            rn = rd["round"] + 1
-            nxt = rd["after_mongean"]
+            rn = rd.round + 1
+            nxt, nxt_hex = rd.after_mongean
             nxt_pos = {cid: i for i, cid in enumerate(nxt)}
             for f in range(6):
                 t = ease(f / 5)
@@ -764,10 +681,11 @@ def render_all():
                     done_bytes=len(INPUT_TEXT),
                     phase_badge=f"Dealer Mixing · Round {rn}/7",
                     step_title=f"Finalisation Mixing (Round {rn}/7)",
-                    step_sub="Self-driven passes + pile deals + Mongean shuffles for full avalanche",
-                    hex_str=lehmer_hex(nxt) if f >= 3 else lehmer_hex(prev_r),
+                    step_sub="Extra card passes + pile deals + Mongean shuffles for full avalanche",
+                    hex_str=nxt_hex if f >= 3 else prev_r_hex,
                 )
             prev_r = nxt
+            prev_r_hex = nxt_hex
 
         # 9. Final Permutation -> Lehmer Code -> Digest (4.0s hold)
         r.hold_deck(
@@ -820,7 +738,6 @@ def render_all():
         )
         size_kb = OUT_GIF.stat().st_size / 1024
         print(f"Wrote {OUT_GIF} ({r.frame_idx} frames, {r.frame_idx / FPS:.1f}s, {size_kb:.0f} KB)")
-
 
 if __name__ == "__main__":
     render_all()

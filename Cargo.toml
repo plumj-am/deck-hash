@@ -17,6 +17,14 @@ path = "src/mod.rs"
 name = "deck-hash"
 path = "src/main.rs"
 
+[[example]]
+name              = "trace"
+path              = "examples/trace.rs"
+required-features = [ "trace" ]
+
+[features]
+trace = []
+
 [dependencies]
 base64     = { default-features = false, features = [ "alloc" ], version = "0.23.1" }
 hex        = { default-features = false, features = [ "alloc" ], version = "0.4.3" }
