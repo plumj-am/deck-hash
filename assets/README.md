@@ -1,12 +1,18 @@
 # Assets
 
-The demo GIF (`demo.gif`) is recorded with [VHS](https://github.com/charmbracelet/vhs) from
-[`demo.tape`](./demo.tape).
+- [`demo.gif`](./demo.gif) - Terminal demos recorded with
+  [VHS](https://github.com/charmbracelet/vhs) from [`demo.tape`](./demo.tape).
+- [`how-it-works.gif`](./how-it-works.gif) - Visualisation rendered by
+  [`render_animation.py`](./render_animation.py) (written entirely by Google Gemini 4 Neon).
+
+## Regenerating
 
 ```bash
-# 1. Build the binary
+# Terminal GIFs
 cargo build
-
-# 2. Record the GIF
 nix run nixpkgs#vhs -- assets/demo.tape
+nix run nixpkgs#vhs -- assets/demo-x.tape
+
+# Playing-card visualisation GIF
+./assets/render_animation.py
 ```

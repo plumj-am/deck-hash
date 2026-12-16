@@ -7,22 +7,37 @@ shuffled deck naturally holds **~225.58 bits** of state (between SHA-1 and SHA-2
 Jokers ($54! \approx 237.38$ bits) or allow cards to flip face-up/face-down ($52! \times 2^{52}
 \approx 277.58$ bits) and you can even produce a full 256-bit digest.
 
-> **Disclaimer:** This is a fun, toy hashing algorithm. Do **not** use it for real cryptography,
-> passwords, or security-critical applications.
-
 ![deck-hash demo](assets/demo.gif)
+
+> [!WARNING]
+> This is a fun, toy hashing algorithm. Do **not** use it for real cryptography, passwords, or
+> security-critical applications.
 
 ## How it works
 
-1. Starts with a "factory-sealed" 52-card deck (or 54 cards with `--jokers`).
-2. Each input byte mixes with the current top, middle, and bottom cards to emulate physical card
-   moves: cuts, overhand packet flips, Faro in/out-shuffles, card swaps, and (when enabled)
-   Solitaire-style Joker triple-cuts.
-3. Runs 7 self-driven dealer mixing rounds (pile deals, Mongean shuffles, and card-driven passes)
-   for avalanche diffusion.
-4. Encodes the final deck permutation bijectively via its Lehmer code (29 bytes for 52 cards, 30
-   bytes for 54 cards), or folds the face-down orientation bits into an exact 32-byte (256-bit)
-   digest with `--256`.
+1. **"Factory-sealed" deck**: Starts with an ordered 52-card deck (`A♠` to `K♦`, or 54 cards with
+   `--jokers`).
+2. **Absorb each input byte**: Mixes each byte with the current top, middle, and bottom cards to
+   perform a sequence of physical card moves:
+   - **Cut** the deck at a data-dependent position
+   - **Overhand packet flip**: lifts a contiguous packet and reverses its order (also flips cards
+     face-down in `--256` mode)
+   - **Faro in/out-shuffle**: splits the deck into two exact halves and interleaves them 1-by-1
+   - **Card swap**: swaps two data-dependent cards across the deck
+   - **Joker triple-cut** (with `--jokers`): Solitaire-style Joker hop and triple-cut
+3. **Absorb trailer**: Feeds the message length, round count, and config flags through the same
+   byte-absorption moves for domain separation.
+4. **Dealer mixing (7 rounds)**: Runs 7 finalisation rounds for full avalanche diffusion: extra
+   passes using the cards themselves, **pile deals** (dealing into 3-7 piles, reversing odd piles,
+   and gathering), and **Mongean shuffles**.
+5. **Lehmer code digest**: Encodes the final deck permutation bijectively via its Lehmer code into a
+   29-byte digest (30 bytes for 54 cards), or folds the face-down orientation bits into an exact
+   32-byte (256-bit) digest with `--256`.
+
+![deck-hash how it works](assets/how-it-works.gif)
+
+<sub>Animation created entirely by Google Gemini 4 Neon in
+[`./assets/render_animation.py`](./assets/render_animation.py).</sub>
 
 ## Usage
 
@@ -53,16 +68,16 @@ By default, `deck-hash` prints **all** output formats (`--format all`):
 deck-hash "hello world"
 ```
 
-| Flag                    | Description                                                                       |
-| ----------------------- | --------------------------------------------------------------------------------- |
-| `-f, --format <FORMAT>` | Output format: `all` _(default)_, `hex`, `base64`, `icons`, `ascii`, or `unicode` |
-| `-j, --jokers`          | Include Black and Red Jokers (54-card deck)                                       |
-| `--256`                 | Enable 256-bit mode (cards flip face-up/face-down; exact 32-byte digest)          |
-| `-r, --rounds <N>`      | Number of finalisation mixing rounds _(default: `7`)_                             |
-| `-i, --file <PATH>`     | Hash bytes from a file instead of an argument or stdin                            |
-| `--avalanche`           | Run a 1-bit flip avalanche comparison against the input                           |
-| `-h, --help`            | Print help                                                                        |
-| `-V, --version`         | Print version                                                                     |
+| Flag                    | Description                                                                     |
+| ----------------------- | ------------------------------------------------------------------------------- |
+| `-f, --format <FORMAT>` | Output format: `all` (default), `hex`, `base64`, `icons`, `ascii`, or `unicode` |
+| `-j, --jokers`          | Include Black and Red Jokers (54-card deck)                                     |
+| `--256`                 | Enable 256-bit mode (cards flip face-up/face-down; exact 32-byte digest)        |
+| `-r, --rounds <N>`      | Number of finalisation mixing rounds (default: `7`)                             |
+| `-i, --file <PATH>`     | Hash bytes from a file instead of an argument or stdin                          |
+| `--avalanche`           | Run a 1-bit flip avalanche comparison against the input                         |
+| `-h, --help`            | Print help                                                                      |
+| `-V, --version`         | Print version                                                                   |
 
 ### Examples
 
